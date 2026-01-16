@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aim Trainer Pro - Gun Shot Game</title>
+    <style>
+        :root {
+            --primary: #ff4757;
+            --secondary: #2f3542;
+            --bg: #1e272e;
+            --text: #ffffff;
+            --crosshair-color: #ff6b81;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none; /* Prevent highlighting text while shooting */
+        }
+
+        body {
+            margin: 0;
+            padding: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: var(--text);
+            overflow: hidden; /* Prevent scrolling */
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            cursor: crosshair; /* The gun sight */
+        }
+
+        /* --- UI Overlay --- */
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            font-size: 24px;
+            font-weight: bold;
+            z-index: 10;
+            pointer-events: none; /* Let clicks pass through to game */
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+        }
+
+        .stat-box span {
+            color: var(--primary);
+        }
+
+        /* --- Game Container --- */
+        #game-area {
+            position: relative;
+            width: 100%;
+            height: 100%;
+        }
+
+        /* --- The Target --- */
+        .target {
+            position: absolute;
+            width: 50px;
+            height: 50px;
+            background: radial-gradient(circle, #ff6b81 30%, #ff4757 100%);
+            border: 2px solid #fff;
+            border-radius: 50%;
+            cursor: crosshair;
+            box-shadow: 0 0 10px var(--primary);
+            animation: popIn 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transition: transform 0.1s;
+        }
+
+        .target:active {
+            transform: scale(0.9);
+        }
+
+        /* Bullseye inner ring */
+        .target::after {
+            content: '';
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            width: 60%;
+            height: 60%;
+            border: 2px solid white;
+            border-radius: 50%;
+            opacity: 0.5;
+        }
+
+        @keyframes popIn {
+            from { transform: scale(0); }
+            to { transform: scale(1); }
+        }
+
+        /* --- Visual Effects --- */
+        /* Muzzle Flash */
+        #muzzle-flash {
+            position: absolute;
+            width: 100px;
+            height: 100px;
+            background: radial-gradient(circle, rgba(255,255,0,0.8) 0%, rgba(255,0,0,0) 70%);
+            border-radius: 50%;
+            pointer-events: none;
+            opacity: 0;
+            transform: translate(-50%, -50%);
+            z-index: 99;
+        }
+
+        /* Explosion Particle */
+        .particle {
+            position: absolute;
+            background: var(--primary);
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            pointer-events: none;
+        }
+
+        /* --- Menus --- */
+        .modal {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.85);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            cursor: default;
+        }
+
+        .modal h1 {
+            font-size: 60px;
+            margin: 0 0 20px 0;
+            color: var(--primary);
+            text-transform: uppercase;
+            letter-spacing: 5px;
+        }
+
+        .modal p {
+            font-size: 20px;
+            margin-bottom: 40px;
+            color: #ccc;
+        }
+
+        .btn {
+            padding: 15px 40px;
+            font-size: 24px;
+            background-color: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: all 0.2s;
+            text-transform: uppercase;
+            font-weight: bold;
+            box-shadow: 0 4px 15px rgba(255, 71, 87, 0.4);
+        }
+
+        .btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 20px rgba(255, 71, 87, 0.6);
+            background-color: #ff6b81;
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div class="stat-box">Score: <span id="score">0</span></div>
+        <div class="stat-box">Time: <span id="time">30</span>s</div>
+    </div>
+
+    <div id="muzzle-flash"></div>
+
+    <div id="game-area"></div>
+
+    <div id="start-screen" class="modal">
+        <h1>Ankit Sharma The  Shooter</h1>
+        <p>The Game is created by Ankit Sharma.</p>
+        <button class="btn" onclick="game.start()">Start Game</button>
+    </div>
+
+    <div id="game-over-screen" class="modal hidden">
+        <h1>Time's Up!</h1>
+        <p>Final Score: <span id="final-score" style="color:var(--primary); font-weight:bold;">0</span></p>
+        <button class="btn" onclick="game.start()">Play Again</button>
+    </div>
+
+    <script>
+        /**
+         * Gun Shot Game Logic
+         * Organized in a singleton object for clean namespace management.
+         */
+        const game = {
+            score: 0,
+            timeLeft: 30,
+            isPlaying: false,
+            timerInterval: null,
+            spawnInterval: null,
+            gameArea: document.getElementById('game-area'),
+            scoreEl: document.getElementById('score'),
+            timeEl: document.getElementById('time'),
+            finalScoreEl: document.getElementById('final-score'),
+            muzzleFlash: document.getElementById('muzzle-flash'),
+            
+            // Configuration
+            spawnRate: 800, // Milliseconds between spawns
+            targetLife: 2000, // How long a target stays on screen
+
+            /**
+             * Initialize the game state
+             */
+            start: function() {
+                // Reset State
+                this.score = 0;
+                this.timeLeft = 30;
+                this.isPlaying = true;
+                this.scoreEl.innerText = '0';
+                this.timeEl.innerText = '30';
+                
+                // UI Management
+                document.getElementById('start-screen').classList.add('hidden');
+                document.getElementById('game-over-screen').classList.add('hidden');
+                this.gameArea.innerHTML = ''; // Clear old targets
+
+                // Start Loops
+                this.timerInterval = setInterval(() => this.tick(), 1000);
+                this.spawnInterval = setInterval(() => this.spawnTarget(), this.spawnRate);
+                
+                // Add Global Click Listener for Misses/Gun Effects
+                document.body.addEventListener('mousedown', this.handleShoot);
+            },
+
+            /**
+             * Game Loop - Timer
+             */
+            tick: function() {
+                this.timeLeft--;
+                this.timeEl.innerText = this.timeLeft;
+                if (this.timeLeft <= 0) {
+                    this.end();
+                }
+            },
+
+            /**
+             * Create a new target at random position
+             */
+            spawnTarget: function() {
+                if (!this.isPlaying) return;
+
+                const target = document.createElement('div');
+                target.classList.add('target');
+
+                // Random Position logic (keeping within bounds)
+                // We subtract 60px to ensure it doesn't spawn off-edge
+                const maxX = this.gameArea.clientWidth - 60;
+                const maxY = this.gameArea.clientHeight - 60;
+                
+                const randomX = Math.floor(Math.random() * maxX);
+                const randomY = Math.floor(Math.random() * maxY);
+
+                target.style.left = randomX + 'px';
+                target.style.top = randomY + 'px';
+
+                // Add click event specifically for hitting the target
+                target.onmousedown = (e) => {
+                    e.stopPropagation(); // Stop bubbling so we don't trigger "miss" logic if we added it
+                    this.hitTarget(target, e.clientX, e.clientY);
+                };
+
+                this.gameArea.appendChild(target);
+
+                // Auto-remove target if not clicked in time
+                setTimeout(() => {
+                    if (target.parentNode) {
+                        target.remove();
+                    }
+                }, this.targetLife);
+            },
+
+            /**
+             * Logic when target is successfully clicked
+             */
+            hitTarget: function(targetElement, x, y) {
+                if (!this.isPlaying) return;
+
+                this.score += 10;
+                this.scoreEl.innerText = this.score;
+                
+                // Create particles before removing target
+                this.createExplosion(x, y);
+                this.triggerFlash(x, y);
+                
+                targetElement.remove();
+            },
+
+            /**
+             * Handle general shooting visuals (Flash & Sound simulation)
+             */
+            handleShoot: function(e) {
+                if (!game.isPlaying) return;
+                game.triggerFlash(e.clientX, e.clientY);
+            },
+
+            /**
+             * Visual: Muzzle Flash at cursor position
+             */
+            triggerFlash: function(x, y) {
+                this.muzzleFlash.style.left = x + 'px';
+                this.muzzleFlash.style.top = y + 'px';
+                this.muzzleFlash.style.opacity = 1;
+                
+                // Quick fade out
+                setTimeout(() => {
+                    this.muzzleFlash.style.opacity = 0;
+                }, 50);
+            },
+
+            /**
+             * Visual: Particle Explosion
+             */
+            createExplosion: function(x, y) {
+                for (let i = 0; i < 8; i++) {
+                    const particle = document.createElement('div');
+                    particle.classList.add('particle');
+                    document.body.appendChild(particle);
+
+                    particle.style.left = x + 'px';
+                    particle.style.top = y + 'px';
+                    
+                    // Random direction
+                    const angle = Math.random() * Math.PI * 2;
+                    const velocity = Math.random() * 50 + 20;
+                    const tx = Math.cos(angle) * velocity;
+                    const ty = Math.sin(angle) * velocity;
+
+                    // Animate
+                    particle.animate([
+                        { transform: 'translate(0, 0) scale(1)', opacity: 1 },
+                        { transform: `translate(${tx}px, ${ty}px) scale(0)`, opacity: 0 }
+                    ], {
+                        duration: 400,
+                        easing: 'ease-out'
+                    }).onfinish = () => particle.remove();
+                }
+            },
+
+            /**
+             * End Game Logic
+             */
+            end: function() {
+                this.isPlaying = false;
+                clearInterval(this.timerInterval);
+                clearInterval(this.spawnInterval);
+                
+                // Show Over Screen
+                this.finalScoreEl.innerText = this.score;
+                document.getElementById('game-over-screen').classList.remove('hidden');
+                
+                // Cleanup listener
+                document.body.removeEventListener('mousedown', this.handleShoot);
+            }
+        };
+</script>
+</body>
+</html>
+
